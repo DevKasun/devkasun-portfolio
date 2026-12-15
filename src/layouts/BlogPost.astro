@@ -3,17 +3,26 @@ import type { CollectionEntry } from 'astro:content';
 import FormattedDate from '../components/FormattedDate.astro';
 import PageLayout from './PageLayout.astro';
 
-type Props = CollectionEntry<'blog'>['data'];
+type Props = CollectionEntry<'blog'>['data'] & { slug?: string };
 
-const { title, description, pubDate, updatedDate, heroImage } = Astro.props;
+const { title, description, pubDate, updatedDate, heroImage, slug } = Astro.props;
+// Only true under `astro dev`; statically replaced with false in production builds,
+// so the link (and the dev-only editor behind it) never ships.
+const showEditLink = import.meta.env.DEV && !!slug;
 ---
 
 <PageLayout title={title} description={description}>
-	<main class="py-8 pb-32">
-		<div class="container mb-4 lg:mb-8">
-			<a href="/blog" class="bg-accent mb-2 hover:underline">Back to Blog</a>
-			<h1 class="text-2xl lg:text-4xl font-bold font-geistmono mb-2">{title}</h1>
-			<div class="text-sm text-gray-500 font-geistmono mb-6">
+	<main class="py-6 sm:py-8 pb-24 sm:pb-32">
+		<div class="container mb-6 lg:mb-8">
+			<a
+				href="/blog"
+				class="inline-block bg-accent text-text-light px-2 py-0.5 mb-6 text-sm leading-normal font-geistmono hover:underline"
+				>&larr; Back to Blog</a
+			>
+			<h1 class="text-2xl sm:text-3xl lg:text-4xl font-bold font-geistmono leading-tight wrap-break-word mb-3">
+				{title}
+			</h1>
+			<div class="text-sm leading-normal text-gray-500 font-geistmono mb-6">
 				<FormattedDate date={pubDate} />
 				{
 					updatedDate && (
@@ -22,23 +31,28 @@ const { title, description, pubDate, updatedDate, heroImage } = Astro.props;
 						</span>
 					)
 				}
+				{
+					showEditLink && (
+						<a href={`/blog/${slug}/edit`} class="ml-3 underline underline-offset-4 hover:text-accent">
+							Edit post
+						</a>
+					)
+				}
 			</div>
 			{
 				heroImage && (
-					<div class="mb-8">
-						<img
-							width={1020}
-							height={510}
-							src={heroImage}
-							alt=""
-							class="w-full rounded-lg"
-						/>
-					</div>
+					<img
+						width={1020}
+						height={510}
+						src={heroImage}
+						alt=""
+						class="w-full h-auto aspect-2/1 object-cover rounded-lg"
+					/>
 				)
 			}
 		</div>
 		<div class="container font-geistmono">
-			<article class="prose prose-neutral dark:prose-invert max-w-none">
+			<article class="blog-prose">
 				<slot />
 			</article>
 		</div>

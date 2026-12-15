@@ -1,0 +1,518 @@
+---
+// Dev-only page, registered by integrations/dev-blog-editor.mjs (never in production builds).
+// Serves /blog/new (empty form) and /blog/<slug>/edit (form pre-filled from the post's file).
+import { getCollection } from 'astro:content';
+import PageLayout from '../layouts/PageLayout.astro';
+import { readPost } from './post-file';
+
+export const prerender = false;
+
+const posts = (await getCollection('blog')).sort(
+	(a, b) => new Date(b.data.pubDate).valueOf() - new Date(a.data.pubDate).valueOf(),
+);
+
+// Edit mode when the URL is /blog/<slug>/edit; the slug is read-only (renaming = moving the file).
+const editSlug = Astro.params.slug;
+let existing: Awaited<ReturnType<typeof readPost>> | undefined;
+let loadError = '';
+if (editSlug) {
+	try {
+		existing = await readPost(editSlug);
+	} catch (error) {
+		loadError = (error as Error).message;
+		Astro.response.status = 404;
+	}
+}
+
+// Existing posts are numbered (01-..., 02-...), so suggest the next prefix for new ones.
+const highest = Math.max(0, ...posts.map((p) => parseInt(p.slug.match(/^(\d+)-/)?.[1] ?? '0', 10)));
+const nextPrefix = String(highest + 1).padStart(2, '0');
+const today = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in local time
+
+const pageTitle = editSlug ? `Edit ${editSlug}` : 'New post';
+const input =
+	'w-full rounded-md border border-current/25 bg-black/20 px-3 py-2 text-sm leading-normal focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent read-only:opacity-60';
+const label = 'flex flex-col gap-1.5 text-xs font-bold uppercase tracking-wide text-gray-500';
+const subtleButton = 'text-xs text-gray-500 underline underline-offset-4 hover:text-accent';
+---
+
+<PageLayout title={pageTitle} description="Write or edit a blog post (dev only)">
+	<main class="py-6 sm:py-8 pb-24">
+		<div class="container-full max-w-5xl font-geistmono leading-normal">
+			{
+				loadError ? (
+					<>
+						<h1 class="text-2xl sm:text-3xl font-bold leading-tight mb-4">Can't open this post</h1>
+						<p class="text-sm text-red-500 mb-4">{loadError}</p>
+						<a href="/blog/new" class={subtleButton}>
+							&larr; Write a new post instead
+						</a>
+					</>
+				) : (
+					<>
+						<h1 class="text-2xl sm:text-3xl font-bold leading-tight mb-2">
+							{editSlug ? 'Edit post' : 'New post'}
+						</h1>
+						<p class="text-sm text-gray-500 mb-2">
+							Dev only. Saving {editSlug ? 'overwrites' : 'writes'}{' '}
+							<code>src/content/blog/{editSlug ?? '<slug>'}.mdx</code>. Commit and push to publish.
+						</p>
+						<div class="text-sm mb-6 flex flex-wrap gap-x-4 gap-y-1">
+							{editSlug ? (
+								<>
+									<a href={`/blog/${editSlug}/`} class={subtleButton}>
+										View post
+									</a>
+									<a href="/blog/new" class={subtleButton}>
+										Write a new post
+									</a>
+								</>
+							) : (
+								<details class="text-gray-500">
+									<summary class="cursor-pointer select-none hover:text-accent">Edit an existing post</summary>
+									<ul class="mt-2 flex flex-col gap-1 pl-4">
+										{posts.map((post) => (
+											<li>
+												<a href={`/blog/${post.slug}/edit`} class="underline underline-offset-4 hover:text-accent">
+													{post.data.title}
+												</a>
+											</li>
+										))}
+									</ul>
+								</details>
+							)}
+						</div>
+
+						<form
+							id="post-form"
+							class="flex flex-col gap-4"
+							data-next-prefix={nextPrefix}
+							data-edit={editSlug ?? ''}
+							data-stamp={existing?.stamp ?? ''}
+							novalidate
+						>
+							<label class={label}>
+								Title
+								<input
+									class={input}
+									name="title"
+									type="text"
+									required
+									maxlength="200"
+									autocomplete="off"
+									value={existing?.title ?? ''}
+								/>
+							</label>
+
+							<label class={label}>
+								Description
+								<textarea class={input} name="description" rows="2" required maxlength="400">{existing?.description ?? ''}</textarea>
+							</label>
+
+							<div class="grid items-start gap-4 sm:grid-cols-[1fr_11rem_11rem]">
+								<label class={label}>
+									Slug (file name)
+									<input
+										class={input}
+										name="slug"
+										type="text"
+										required
+										maxlength="120"
+										autocomplete="off"
+										pattern="[a-z0-9]+(-[a-z0-9]+)*"
+										placeholder={`${nextPrefix}-my-post`}
+										value={editSlug ?? ''}
+										readonly={!!editSlug}
+									/>
+								</label>
+								<label class={label}>
+									Publish date
+									<input class={input} name="pubDate" type="date" required value={existing?.pubDate ?? today} />
+								</label>
+								<div class="flex flex-col gap-1.5">
+									<label class={label}>
+										Updated (optional)
+										<input class={input} name="updatedDate" type="date" value={existing?.updatedDate ?? ''} />
+									</label>
+									<button type="button" id="touch-updated" class={`${subtleButton} self-start`}>
+										Set to today
+									</button>
+								</div>
+							</div>
+
+							<label class={label}>
+								Hero image path (optional)
+								<input
+									class={input}
+									name="heroImage"
+									type="text"
+									autocomplete="off"
+									placeholder="/blog-posts/blog-4.png"
+									value={existing?.heroImage ?? ''}
+								/>
+							</label>
+
+							<label class={label}>
+								Post body (MDX)
+								<div class="md-editor" id="md-editor">
+									<pre class="md-layer md-highlight" id="md-highlight" aria-hidden="true" />
+									<textarea
+										class="md-layer md-input"
+										name="body"
+										required
+										spellcheck="true"
+										placeholder={'Write in Markdown / MDX.\n\n## A heading\n\nSome text with **bold** and `code`.'}
+									>{existing?.body ?? ''}</textarea>
+								</div>
+							</label>
+
+							<p class="text-xs text-gray-500">
+								MDX is stricter than Markdown: outside code blocks, write <code>&#123;</code> and <code>&lt;</code> as
+								<code>\&#123;</code> and <code>\&lt;</code>, or the post will fail to render.
+							</p>
+
+							<div class="flex flex-wrap items-center gap-4">
+								<button
+									type="submit"
+									class="rounded-md bg-accent px-5 py-2 text-sm font-bold text-text-light hover:brightness-110 disabled:opacity-50"
+								>
+									{editSlug ? 'Save changes' : 'Save post'}
+								</button>
+								<span class="text-xs text-gray-500">Cmd/Ctrl + S</span>
+								<button type="button" id="reset" class={subtleButton}>
+									{editSlug ? 'Discard unsaved changes' : 'Start a new post'}
+								</button>
+								<p id="status" role="status" aria-live="polite" class="text-sm" />
+							</div>
+						</form>
+					</>
+				)
+			}
+		</div>
+	</main>
+
+	<style>
+		/*
+		 * Syntax-highlighted editor: a <pre> with Shiki-coloured text sits behind a <textarea> whose
+		 * own text is transparent, so typing, selection and undo stay native. Both layers MUST share
+		 * identical box and font metrics or the colours drift out from under the caret.
+		 */
+		.md-editor {
+			position: relative;
+			overflow: hidden;
+			border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+			border-radius: 0.375rem;
+			background: #0d1017; /* replaced by the theme's own background once Shiki loads */
+		}
+		.md-editor:focus-within {
+			border-color: var(--color-accent);
+			box-shadow: 0 0 0 1px var(--color-accent);
+		}
+		.md-layer {
+			box-sizing: border-box;
+			width: 100%;
+			margin: 0;
+			padding: 0.75rem;
+			border: 0;
+			font: 400 0.875rem/1.7 var(--font-geistmono, monospace);
+			letter-spacing: 0;
+			text-transform: none;
+			font-variant-ligatures: none;
+			tab-size: 2;
+			white-space: pre-wrap;
+			overflow-wrap: break-word;
+			word-break: normal;
+			color: #bfbdb6;
+		}
+		.md-highlight {
+			position: absolute;
+			inset: 0;
+			overflow: hidden;
+			pointer-events: none;
+		}
+		.md-input {
+			position: relative;
+			display: block;
+			min-height: 55vh;
+			resize: vertical;
+			background: transparent;
+			caret-color: #e6b450;
+			outline: none;
+		}
+		.md-input::placeholder {
+			color: #565b66;
+		}
+		.md-editor.is-ready .md-input {
+			color: transparent;
+		}
+		.md-editor.is-ready .md-input::selection {
+			background: rgb(102 0 255 / 0.4);
+			color: transparent;
+		}
+	</style>
+
+	<script>
+		const form = document.getElementById('post-form') as HTMLFormElement | null;
+
+		// No form on the "can't open this post" view.
+		if (form) {
+			const status = document.getElementById('status') as HTMLElement;
+			const submit = form.querySelector('button[type="submit"]') as HTMLButtonElement;
+			const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement;
+			const prefix = form.dataset.nextPrefix ?? '01';
+			const editing = form.dataset.edit ?? '';
+			const stamp = form.dataset.stamp ?? '';
+
+			const slugify = (text: string) => {
+				const base = text
+					.toLowerCase()
+					.normalize('NFKD')
+					.replace(/[^a-z0-9]+/g, '-')
+					.replace(/^-+|-+$/g, '');
+				return base ? `${prefix}-${base}` : '';
+			};
+
+			// New posts: keep the slug in sync with the title until the slug is edited by hand.
+			let slugEdited = false;
+			field('title').addEventListener('input', () => {
+				if (!editing && !slugEdited) field('slug').value = slugify(field('title').value);
+			});
+			field('slug').addEventListener('input', () => {
+				slugEdited = field('slug').value !== '';
+			});
+
+			// Astro's dev server reloads the page whenever a content file changes - i.e. on every
+			// save - which would wipe the form. Keep unsaved work in localStorage so nothing is lost.
+			// For an existing post the file is the source of truth: a draft is only restored if the
+			// file hasn't changed since the draft started (`base`), and it's dropped after saving.
+			const DRAFT_KEY = editing ? `blog-editor-draft:${editing}` : 'blog-editor-draft';
+			const PENDING_KEY = 'blog-editor-pending';
+			const RESULT_KEY = 'blog-editor-result';
+			const fieldNames = ['title', 'description', 'slug', 'pubDate', 'updatedDate', 'heroImage', 'body'] as const;
+
+			// New posts: slug of the file this draft already saved, so re-saving edits it instead of prompting.
+			let lastSavedSlug = '';
+
+			const persist = () =>
+				localStorage.setItem(
+					DRAFT_KEY,
+					JSON.stringify({
+						...Object.fromEntries(fieldNames.map((name) => [name, field(name).value])),
+						slugEdited,
+						lastSavedSlug,
+						base: stamp,
+					}),
+				);
+
+			let restored = false;
+			const storedDraft = localStorage.getItem(DRAFT_KEY);
+			if (storedDraft) {
+				try {
+					const draft = JSON.parse(storedDraft);
+					if (!editing || draft.base === stamp) {
+						for (const name of fieldNames) {
+							if (typeof draft[name] === 'string' && !(editing && name === 'slug')) field(name).value = draft[name];
+						}
+						slugEdited = draft.slugEdited === true;
+						lastSavedSlug = typeof draft.lastSavedSlug === 'string' ? draft.lastSavedSlug : '';
+						restored = true;
+					} else {
+						localStorage.removeItem(DRAFT_KEY);
+					}
+				} catch {
+					localStorage.removeItem(DRAFT_KEY);
+				}
+			}
+			form.addEventListener('input', persist);
+
+			document.getElementById('reset')?.addEventListener('click', () => {
+				const question = editing ? 'Discard your unsaved changes and reload the saved file?' : 'Discard this draft and start a new post?';
+				if (!confirm(question)) return;
+				localStorage.removeItem(DRAFT_KEY);
+				sessionStorage.removeItem(PENDING_KEY);
+				sessionStorage.removeItem(RESULT_KEY);
+				location.reload();
+			});
+
+			document.getElementById('touch-updated')?.addEventListener('click', () => {
+				field('updatedDate').value = new Date().toLocaleDateString('en-CA');
+				form.dispatchEvent(new Event('input', { bubbles: true }));
+			});
+
+			const setStatus = (message: string, kind: 'info' | 'ok' | 'error' = 'info', href?: string) => {
+				status.className = `text-sm ${kind === 'ok' ? 'text-green-500' : kind === 'error' ? 'text-red-500' : ''}`;
+				status.textContent = message;
+				if (href) {
+					const link = document.createElement('a');
+					link.href = href;
+					link.target = '_blank';
+					link.textContent = ' View post →';
+					link.className = 'underline underline-offset-4';
+					status.append(link);
+				}
+			};
+
+			// After saving, fetch the real page. An MDX syntax error shows up as a 5xx here.
+			const checkRender = async (url: string): Promise<'ok' | 'error' | 'unknown'> => {
+				for (let attempt = 0; attempt < 6; attempt++) {
+					await new Promise((resolve) => setTimeout(resolve, 500));
+					const response = await fetch(url).catch(() => null);
+					if (response?.ok) return 'ok';
+					if (response && response.status >= 500) return 'error';
+				}
+				return 'unknown';
+			};
+
+			// The check outlives the dev server's post-save reload: the pending marker survives it
+			// and the next page load finishes the job.
+			const runPendingCheck = async () => {
+				const raw = sessionStorage.getItem(PENDING_KEY);
+				if (!raw) return;
+				const { url, path } = JSON.parse(raw) as { url: string; path: string };
+				setStatus(`Saved ${path}. Checking it renders…`, 'ok');
+
+				const result = await checkRender(url);
+				sessionStorage.removeItem(PENDING_KEY);
+				const failed = result === 'error';
+				const message = failed
+					? 'Saved, but the post fails to render - usually MDX syntax (an unescaped { or <). Fix it and save again.'
+					: `Saved ${path}.`;
+				setStatus(message, failed ? 'error' : 'ok', url);
+				// A saved file can trigger another dev-server reload after the check finishes.
+				sessionStorage.setItem(RESULT_KEY, JSON.stringify({ message, failed, url, at: Date.now() }));
+			};
+
+			const showRecentResult = () => {
+				try {
+					const { message, failed, url, at } = JSON.parse(sessionStorage.getItem(RESULT_KEY) ?? '');
+					if (Date.now() - at > 30_000) return false;
+					setStatus(message, failed ? 'error' : 'ok', url);
+					return true;
+				} catch {
+					return false;
+				}
+			};
+
+			const save = async (overwrite = !!editing || field('slug').value === lastSavedSlug) => {
+				if (!form.reportValidity()) return;
+				submit.disabled = true;
+				setStatus('Saving…');
+
+				try {
+					const response = await fetch('/api/dev/blog', {
+						method: 'POST',
+						headers: { 'content-type': 'application/json' },
+						body: JSON.stringify({
+							...Object.fromEntries(fieldNames.map((name) => [name, field(name).value])),
+							overwrite,
+						}),
+					});
+					const data = await response.json().catch(() => ({}));
+
+					if (response.status === 409) {
+						submit.disabled = false;
+						if (confirm(`${field('slug').value}.mdx already exists. Overwrite it?`)) return save(true);
+						return setStatus('Not saved.', 'error');
+					}
+					if (!response.ok) return setStatus(data.error ?? `Save failed (${response.status}).`, 'error');
+
+					lastSavedSlug = data.slug;
+					if (editing) localStorage.removeItem(DRAFT_KEY);
+					else persist();
+					sessionStorage.setItem(PENDING_KEY, JSON.stringify({ url: data.url, path: data.path }));
+					await runPendingCheck();
+				} catch (error) {
+					setStatus(`Save failed: ${(error as Error).message}`, 'error');
+				} finally {
+					submit.disabled = false;
+				}
+			};
+
+			form.addEventListener('submit', (event) => {
+				event.preventDefault();
+				save();
+			});
+			window.addEventListener('keydown', (event) => {
+				if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+					event.preventDefault();
+					save();
+				}
+			});
+
+			if (sessionStorage.getItem(PENDING_KEY)) runPendingCheck();
+			else if (!showRecentResult() && restored) {
+				setStatus(editing ? 'Restored your unsaved changes.' : 'Draft restored.');
+			}
+
+			// --- Syntax highlighting for the body ---------------------------------------------
+			// Shiki loads lazily so the form is usable immediately; until it's ready (or if it
+			// fails) the textarea simply shows its own plain text.
+			const editor = document.getElementById('md-editor') as HTMLElement;
+			const highlight = document.getElementById('md-highlight') as HTMLElement;
+			const body = field('body') as HTMLTextAreaElement;
+
+			const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+			const startHighlighting = async () => {
+				const [{ createHighlighter }, { createJavaScriptRegexEngine }] = await Promise.all([
+					import('shiki'),
+					import('shiki/engine/javascript'),
+				]);
+				const THEME = 'ayu-dark';
+				const highlighter = await createHighlighter({
+					themes: [THEME],
+					// mdx plus the languages that show up inside fenced code blocks.
+					langs: ['mdx', 'tsx', 'typescript', 'javascript', 'jsx', 'json', 'bash', 'css', 'html', 'yaml'],
+					engine: createJavaScriptRegexEngine(),
+				});
+				const theme = highlighter.getTheme(THEME);
+				editor.style.background = theme.bg;
+				highlight.style.color = theme.fg;
+				body.style.caretColor = theme.fg;
+
+				// Keep the layers aligned: follow the textarea's scroll, and reserve room for its
+				// scrollbar (when it has a classic one) so wrapped lines break at the same column.
+				const syncScroll = () => {
+					highlight.scrollTop = body.scrollTop;
+					highlight.scrollLeft = body.scrollLeft;
+				};
+				const syncSize = () => {
+					highlight.style.paddingRight = `calc(0.75rem + ${body.offsetWidth - body.clientWidth}px)`;
+					syncScroll();
+				};
+
+				const render = () => {
+					// A trailing newline would collapse in the <pre>; a space keeps that last line visible.
+					const source = body.value.endsWith('\n') ? `${body.value} ` : body.value;
+					const lines = highlighter.codeToTokensBase(source, { lang: 'mdx', theme: THEME });
+					highlight.innerHTML = lines
+						.map((line) =>
+							line
+								.map((token) => {
+									const style = [token.color ? `color:${token.color}` : '', token.fontStyle === 1 ? 'font-style:italic' : '']
+										.filter(Boolean)
+										.join(';');
+									const text = escapeHtml(token.content);
+									return style ? `<span style="${style}">${text}</span>` : text;
+								})
+								.join(''),
+						)
+						.join('\n');
+					syncSize();
+				};
+
+				body.addEventListener('input', render);
+				body.addEventListener('scroll', syncScroll);
+				new ResizeObserver(syncSize).observe(body);
+
+				render();
+				editor.classList.add('is-ready');
+			};
+
+			startHighlighting().catch((error) => {
+				editor.classList.remove('is-ready');
+				console.warn('Syntax highlighting unavailable; falling back to a plain editor.', error);
+			});
+		}
+	</script>
+</PageLayout>

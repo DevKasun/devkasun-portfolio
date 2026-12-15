@@ -10,21 +10,24 @@ const posts = (await getCollection('blog')).sort(
 ---
 
 <PageLayout title={BLOG_SITE_TITLE} description={BLOG_SITE_DESCRIPTION}>
-	<main class="py-8 pb-32">
-		<div class="container mb-4 lg:mb-8">
-			<h1 class="text-2xl lg:text-4xl font-bold font-geistmono">Blog</h1>
+	<main class="py-6 sm:py-8 pb-24 sm:pb-32">
+		<div class="container mb-6 lg:mb-8">
+			<h1 class="text-2xl sm:text-3xl lg:text-4xl font-bold font-geistmono leading-tight">Blog</h1>
 		</div>
-		<div class="container flex flex-col gap-4 font-geistmono">
-			<ul class="flex flex-col gap-6">
+		<div class="container font-geistmono">
+			<ul class="flex flex-col">
 				{
 					posts.map((post) => (
-						<li>
-							<a href={`/blog/${post.slug}/`} class="group flex flex-col gap-1">
-								<span class="text-base font-bold hover:bg-accent hover:text-text-light transition-colors w-fit px-1 -mx-1 rounded-sm">
+						<li class="border-b border-current/15 first:border-t">
+							<a href={`/blog/${post.slug}/`} class="group flex flex-col gap-1.5 py-5">
+								<span class="text-base sm:text-lg font-bold leading-snug wrap-break-word group-hover:underline decoration-accent underline-offset-4">
 									{post.data.title}
 								</span>
-								<span class="text-sm text-gray-500">
+								<span class="text-xs sm:text-sm leading-normal text-gray-500">
 									<FormattedDate date={post.data.pubDate} />
+								</span>
+								<span class="text-sm leading-relaxed text-gray-500 line-clamp-3">
+									{post.data.description}
 								</span>
 							</a>
 						</li>

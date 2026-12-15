@@ -19,6 +19,10 @@ export const CONTACT_SITE_DESCRIPTION = "Contact me!";
 export const BLOG_SITE_TITLE = "DevKasun - Blog page";
 export const BLOG_SITE_DESCRIPTION = "Read me blog articles";
 
+// Blog hero images are 16:9, matching the existing posts (blog-1/2/3.png are all 1280x720).
+// Used for the post layout's image box and the dev editor's size hint.
+export const BLOG_HERO_IMAGE = { width: 1280, height: 720 } as const;
+
 export const skills = [
   "HTML",
   "CSS",

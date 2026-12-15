@@ -4,6 +4,7 @@
 import { getCollection } from 'astro:content';
 import PageLayout from '../layouts/PageLayout.astro';
 import { readPost } from './post-file';
+import { BLOG_HERO_IMAGE } from '../consts';
 
 export const prerender = false;
 
@@ -89,6 +90,8 @@ const subtleButton = 'text-xs text-gray-500 underline underline-offset-4 hover:t
 							data-next-prefix={nextPrefix}
 							data-edit={editSlug ?? ''}
 							data-stamp={existing?.stamp ?? ''}
+							data-hero-width={BLOG_HERO_IMAGE.width}
+							data-hero-height={BLOG_HERO_IMAGE.height}
 							novalidate
 						>
 							<label class={label}>
@@ -140,17 +143,31 @@ const subtleButton = 'text-xs text-gray-500 underline underline-offset-4 hover:t
 								</div>
 							</div>
 
-							<label class={label}>
-								Hero image path (optional)
-								<input
-									class={input}
-									name="heroImage"
-									type="text"
-									autocomplete="off"
-									placeholder="/blog-posts/blog-4.png"
-									value={existing?.heroImage ?? ''}
-								/>
-							</label>
+							<div class="flex flex-col gap-2">
+								<label class={label}>
+									Hero image path (optional)
+									<input
+										class={input}
+										name="heroImage"
+										type="text"
+										autocomplete="off"
+										placeholder="/blog-posts/blog-4.png"
+										value={existing?.heroImage ?? ''}
+									/>
+								</label>
+								<p class="text-xs text-gray-500">
+									Recommended {BLOG_HERO_IMAGE.width} &times; {BLOG_HERO_IMAGE.height} px (16:9), like your existing
+									posts. Put the file in <code>public/blog-posts/</code> and enter its path.
+								</p>
+								<div id="hero-info" class="flex items-center gap-3" hidden>
+									<img
+										id="hero-thumb"
+										alt=""
+										class="h-20 w-auto max-w-[45%] rounded border border-current/25 bg-black/20 object-cover"
+									/>
+									<p id="hero-meta" class="text-xs leading-relaxed" aria-live="polite" />
+								</div>
+							</div>
 
 							<label class={label}>
 								Post body (MDX)
@@ -513,6 +530,99 @@ const subtleButton = 'text-xs text-gray-500 underline underline-offset-4 hover:t
 				editor.classList.remove('is-ready');
 				console.warn('Syntax highlighting unavailable; falling back to a plain editor.', error);
 			});
+
+			// --- Hero image preview and size check ---------------------------------------------
+			// Loads the file the path points to (served from public/ by the dev server) and reports
+			// its real pixel size and weight against the recommended size.
+			const heroInput = field('heroImage');
+			const heroInfo = document.getElementById('hero-info') as HTMLElement;
+			const heroThumb = document.getElementById('hero-thumb') as HTMLImageElement;
+			const heroMeta = document.getElementById('hero-meta') as HTMLElement;
+			const recommended = { width: Number(form.dataset.heroWidth), height: Number(form.dataset.heroHeight) };
+			const MAX_KB = 500;
+
+			const showMeta = (lines: { text: string; tone: 'ok' | 'warn' | 'error' | 'info' }[]) => {
+				heroMeta.replaceChildren(
+					...lines.map(({ text, tone }) => {
+						const line = document.createElement('span');
+						line.className = `block ${{ ok: 'text-green-500', warn: 'text-amber-500', error: 'text-red-500', info: 'text-gray-500' }[tone]}`;
+						line.textContent = text;
+						return line;
+					}),
+				);
+			};
+
+			let heroRun = 0;
+			let heroThumbUrl = '';
+			const checkHero = async () => {
+				const path = heroInput.value.trim();
+				const run = ++heroRun;
+				if (!path) {
+					heroInfo.hidden = true;
+					return;
+				}
+				heroInfo.hidden = false;
+				heroThumb.removeAttribute('src');
+				showMeta([{ text: 'Checking image…', tone: 'info' }]);
+
+				try {
+					const response = await fetch(path);
+					if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) {
+						throw new Error(`No image found at ${path} - check the path and that the file is in public/.`);
+					}
+					const blob = await response.blob();
+					const url = URL.createObjectURL(blob);
+					const size = await new Promise<{ width: number; height: number }>((resolve, reject) => {
+						const probe = new Image();
+						probe.onload = () => resolve({ width: probe.naturalWidth, height: probe.naturalHeight });
+						probe.onerror = () => reject(new Error('The file exists but the browser could not read it as an image.'));
+						probe.src = url;
+					});
+					if (run !== heroRun) return URL.revokeObjectURL(url); // a newer path was typed meanwhile
+
+					if (heroThumbUrl) URL.revokeObjectURL(heroThumbUrl);
+					heroThumbUrl = url;
+					heroThumb.src = url;
+
+					const kb = Math.round(blob.size / 1024);
+					const lines: Parameters<typeof showMeta>[0] = [
+						// Non-breaking spaces keep "334 KB" from wrapping on narrow screens.
+						{ text: `${size.width} × ${size.height} px · ${kb} KB`.replace(/ /g, ' '), tone: 'info' },
+					];
+					const ratio = size.width / size.height;
+					const targetRatio = recommended.width / recommended.height;
+
+					if (size.width === 0 || size.height === 0) {
+						lines.push({ text: 'Vector image - size depends on how it is scaled.', tone: 'info' });
+					} else {
+						if (Math.abs(ratio - targetRatio) / targetRatio > 0.02) {
+							lines.push({
+								text: `Aspect ratio is ${ratio.toFixed(2)}:1, the page shows ${targetRatio.toFixed(2)}:1 (16:9) - the edges will be cropped.`,
+								tone: 'warn',
+							});
+						}
+						if (size.width < recommended.width) {
+							lines.push({ text: `Narrower than ${recommended.width} px - may look soft on large screens.`, tone: 'warn' });
+						}
+					}
+					if (kb > MAX_KB) {
+						lines.push({ text: `Over ${MAX_KB} KB - consider compressing it (or using WebP) so the post loads fast.`, tone: 'warn' });
+					}
+					if (lines.length === 1) lines.push({ text: 'Matches the recommended size.', tone: 'ok' });
+					showMeta(lines);
+				} catch (error) {
+					if (run !== heroRun) return;
+					heroThumb.removeAttribute('src');
+					showMeta([{ text: (error as Error).message, tone: 'error' }]);
+				}
+			};
+
+			let heroTimer: ReturnType<typeof setTimeout> | undefined;
+			heroInput.addEventListener('input', () => {
+				clearTimeout(heroTimer);
+				heroTimer = setTimeout(checkHero, 300);
+			});
+			checkHero();
 		}
 	</script>
 </PageLayout>
